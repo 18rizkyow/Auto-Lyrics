@@ -242,14 +242,6 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         val state = mediaTracker.state.value
         val items = mutableListOf<MediaBrowserCompat.MediaItem>()
 
-        // Root: two tabs, "Lyrics" then "Sync". (All root items must be browsable,
-        // otherwise Android Auto lumps playable items into an extra "More" tab.)
-        if (parentId == ROOT_ID) {
-            items.add(buildBrowsableItem(LYRICS_ID, "Lyrics", null))
-            items.add(buildBrowsableItem(MusicTab.ROOT, "Up next", null))
-            result.sendResult(items)
-            return
-        }
 
         if (parentId == MusicTab.ROOT) {
             items.add(buildBrowsableItem(SYNC_MENU_ID, "Timing", null))
@@ -284,7 +276,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             return
         }
 
-        if (parentId != LYRICS_ID) {
+        if (parentId != LYRICS_ID && parentId != ROOT_ID) {
             result.sendResult(items)
             return
         }
@@ -343,6 +335,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             }
         }
 
+        if (parentId == ROOT_ID) items.add(buildBrowsableItem(MusicTab.ROOT, "Up next", null))
         result.sendResult(items)
     }
 
@@ -411,7 +404,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             CarDelayLearner.recordCarNudge(this, key, mediaTracker.state.value.offsetMs, mediaTracker)
         }
         resetKaraokeState()
-        notifyChildrenChanged(LYRICS_ID)
+        notifyLyricsChanged()
         notifyChildrenChanged(SYNC_MENU_ID)
     }
 
@@ -835,13 +828,18 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         return WindowInfo(currentIdx, windowEnd, currentIdx)
     }
 
+    private fun notifyLyricsChanged() {
+        notifyChildrenChanged(ROOT_ID)
+        notifyChildrenChanged(LYRICS_ID)
+    }
+
     private fun forceRefresh() {
         displayedWindowStart = -1
         displayedWindowEnd = -1
         displayedCurrentIdx = -1
         lastNotifyTime = 0L
         resetKaraokeState()
-        notifyChildrenChanged(LYRICS_ID)
+        notifyLyricsChanged()
         notifyChildrenChanged(SYNC_MENU_ID)
     }
 
@@ -851,7 +849,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
 
         if (state.romanizedLines !== displayedRomaji) {
             displayedRomaji = state.romanizedLines
-            notifyChildrenChanged(LYRICS_ID)
+            notifyLyricsChanged()
         }
 
         if (trackChanged) {
@@ -864,7 +862,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             handler.removeCallbacksAndMessages(null)
             pendingNotify = false
             resetKaraokeState()
-            notifyChildrenChanged(LYRICS_ID)
+            notifyLyricsChanged()
             notifyChildrenChanged(SYNC_MENU_ID)
             notifyChildrenChanged(MusicTab.ROOT)
             // The player's queue can arrive a moment after the song does
@@ -890,14 +888,14 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
 
         if (elapsed >= NOTIFY_THROTTLE_MS) {
             lastNotifyTime = now
-            notifyChildrenChanged(LYRICS_ID)
+            notifyLyricsChanged()
             notifyChildrenChanged(SYNC_MENU_ID)
         } else if (!pendingNotify) {
             pendingNotify = true
             handler.postDelayed({
                 pendingNotify = false
                 lastNotifyTime = System.currentTimeMillis()
-                notifyChildrenChanged(LYRICS_ID)
+                notifyLyricsChanged()
                 notifyChildrenChanged(SYNC_MENU_ID)
             }, NOTIFY_THROTTLE_MS - elapsed)
         }
