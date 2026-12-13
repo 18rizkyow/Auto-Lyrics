@@ -639,7 +639,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
     private fun updateMediaSession(state: LyricsState) {
         val trackChanged = state.track?.title != displayedTrackTitle
         if (trackChanged) {
-            mediaSession.isActive = true
+            mediaSession.isActive = aaTakeCard
             lastSubtitleText = null
             lastAlbumArt = null
             resetKaraokeState()
