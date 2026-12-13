@@ -50,6 +50,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
     private var aaBigLyrics = true
     private var aaLyricsArt = true
     private var aaShowLyrics = true
+    private var aaFullArt = false
     private var aaOffsetMs = 0L
 
     private var lastKaraokeLineIdx = -1
@@ -73,6 +74,12 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
                     lastSubtitleText = null
                     updateMediaSession(mediaTracker.state.value)
                     forceRefresh()
+                }
+                "aa_full_art" -> {
+                    aaFullArt = sp.getBoolean(key, false)
+                    drawnLineIdx = -1
+                    lastSubtitleText = null
+                    updateMediaSession(mediaTracker.state.value)
                 }
                 "aa_lyrics_art" -> {
                     aaLyricsArt = sp.getBoolean(key, true)
@@ -131,6 +138,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         aaBigLyrics = prefs.getBoolean("aa_big_lyrics", true)
         aaLyricsArt = prefs.getBoolean("aa_lyrics_art", true)
         aaShowLyrics = prefs.getBoolean("aa_show_lyrics", true)
+        aaFullArt = prefs.getBoolean("aa_full_art", false)
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
 
         mediaSession = MediaSessionCompat(this, "AutoLyrics").apply {
@@ -581,7 +589,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             val lineIdx = findLineIndex(state.lines, getAaPositionMs())
             metaBuilder.putBitmap(
                 MediaMetadataCompat.METADATA_KEY_ALBUM_ART,
-                lyricsArt.render(state.lines, lineIdx, cover)
+                lyricsArt.render(state.lines, lineIdx, cover, aaFullArt)
             )
             drawnLineIdx = lineIdx
             lastAlbumArt = cover

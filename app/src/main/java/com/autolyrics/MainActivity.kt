@@ -405,6 +405,11 @@ class MainActivity : AppCompatActivity() {
         switchAaLyricsArt.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean("aa_lyrics_art", isChecked).apply()
         }
+        val switchAaFullArt = findViewById<SwitchCompat>(R.id.switch_aa_full_art)
+        switchAaFullArt.isChecked = prefs.getBoolean("aa_full_art", false)
+        switchAaFullArt.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean("aa_full_art", isChecked).apply()
+        }
         val switchAaBigLyrics = findViewById<SwitchCompat>(R.id.switch_aa_big_lyrics)
         switchAaBigLyrics.isChecked = prefs.getBoolean("aa_big_lyrics", true)
         switchAaBigLyrics.setOnCheckedChangeListener { _, isChecked ->
