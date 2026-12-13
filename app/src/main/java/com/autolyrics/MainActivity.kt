@@ -397,8 +397,16 @@ class MainActivity : AppCompatActivity() {
 
         val switchAaTakeCard = findViewById<SwitchCompat>(R.id.switch_aa_take_card)
         switchAaTakeCard.isChecked = prefs.getBoolean("aa_take_card", false)
+        // These only change the dashboard card, so they are shown only when lyrics are on it
+        fun showCardSwitches(show: Boolean) {
+            listOf(R.id.switch_aa_lyrics_art, R.id.switch_aa_full_art, R.id.switch_aa_big_lyrics).forEach {
+                (findViewById<View>(it).parent as View).visibility = if (show) View.VISIBLE else View.GONE
+            }
+        }
+        showCardSwitches(switchAaTakeCard.isChecked)
         switchAaTakeCard.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean("aa_take_card", isChecked).apply()
+            showCardSwitches(isChecked)
         }
         val switchAaShowLyrics = findViewById<SwitchCompat>(R.id.switch_aa_show_lyrics)
         switchAaShowLyrics.isChecked = prefs.getBoolean("aa_show_lyrics", true)

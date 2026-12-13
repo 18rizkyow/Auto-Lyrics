@@ -7,6 +7,9 @@ import android.media.session.PlaybackState
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.support.v4.media.MediaBrowserCompat
 import android.support.v4.media.MediaDescriptionCompat
 import android.support.v4.media.MediaMetadataCompat
@@ -121,7 +124,9 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         )
         private const val ICON_PX = 96
 
-        /** Lyrics tab: the current line plus the next 3. */
+        /** Lyrics tab: one earlier line, the current one, then this many more. */
+        private const val UPCOMING_LINES = 2
+        private const val DIM_COLOR = 0xFF7A7A80.toInt()
         private const val WINDOW_SIZE = 4
         private const val PLAIN_WINDOW_SIZE = 4
 
@@ -299,12 +304,13 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
                 )
             }
             LyricsStatus.FOUND -> {
-                addTrackHeader(state, items)
+                // With Spotify on the card its mini player already names the song
+                if (aaTakeCard) addTrackHeader(state, items)
                 buildWindowedLyrics(state, items)
                 items.add(buildBrowsableItem(SYNC_MENU_ID, "Timing", null))
             }
             LyricsStatus.PLAIN_ONLY -> {
-                addTrackHeader(state, items)
+                if (aaTakeCard) addTrackHeader(state, items)
                 if (state.lines.isEmpty()) {
                     items.add(buildTextItem("empty", "♪"))
                 } else {
@@ -318,13 +324,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
                             .coerceIn(0, state.lines.size - 1)
                     } else { 0 }
 
-                    val winEnd = minOf(state.lines.size, estimatedIdx + PLAIN_WINDOW_SIZE)
-                    for (i in estimatedIdx until winEnd) {
-                        val text = state.lines[i].text.ifBlank { "♪" }
-                        val prefix = if (i == estimatedIdx) "▶  " else "    "
-                        val trans = state.translatedLines?.getOrNull(i)?.takeIf { it.isNotBlank() }
-                        items.add(buildTextItem("line_$i", "$prefix$text", pad = true, subtitle = trans))
-                    }
+                    addLineWindow(state, estimatedIdx, items) { it.text }
                 }
             }
         }
@@ -453,33 +453,51 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         val posMs = getAaPositionMs()
         val aaCurrentIdx = findLineIndex(lines, posMs).coerceAtLeast(0)
 
-        // Current line at the top, then the lines coming up next
-        val windowEnd = minOf(lines.size, aaCurrentIdx + WINDOW_SIZE)
-
-        for (i in aaCurrentIdx until windowEnd) {
-            val line = lines[i]
-            val isCurrent = i == aaCurrentIdx
-            val prefix = if (isCurrent) "▶  " else "    "
-
-            val text = if (isCurrent && aaKaraokeEnabled && line.words.isNotEmpty()) {
-                buildKaraokeText(line, i, posMs, BROWSE_KARAOKE_WINDOW_MS)
+        addLineWindow(state, aaCurrentIdx, items) { line ->
+            if (aaKaraokeEnabled && line.words.isNotEmpty()) {
+                buildKaraokeText(line, aaCurrentIdx, posMs, BROWSE_KARAOKE_WINDOW_MS)
             } else {
-                line.text.ifBlank { "♪" }
+                line.text
             }
-
-            val trans = state.translatedLines?.getOrNull(i)?.takeIf { it.isNotBlank() }
-            items.add(buildTextItem("line_$i", "$prefix$text", pad = true, subtitle = trans))
         }
+    }
+
+    /**
+     * One earlier line, the current line, then the lines coming up, so the current
+     * one sits in the middle. Only the current line is left white.
+     */
+    private fun addLineWindow(
+        state: LyricsState,
+        current: Int,
+        items: MutableList<MediaBrowserCompat.MediaItem>,
+        currentText: (LyricLine) -> String
+    ) {
+        val lines = state.lines
+        // Keep the current line on the second row even at the start of a song
+        if (current == 0) items.add(buildTextItem("lead", dimmed("♪")))
+
+        for (i in maxOf(current - 1, 0)..minOf(lines.size - 1, current + UPCOMING_LINES)) {
+            val isCurrent = i == current
+            val text = (if (isCurrent) currentText(lines[i]) else lines[i].text).ifBlank { "♪" }
+            val title: CharSequence =
+                if (isCurrent) "▶  $text".padEnd(PAD_WIDTH) else dimmed("    $text".padEnd(PAD_WIDTH))
+            val trans = state.translatedLines?.getOrNull(i)?.takeIf { it.isNotBlank() }
+            items.add(buildTextItem("line_$i", title, subtitle = trans))
+        }
+    }
+
+    private fun dimmed(text: String) = SpannableString(text).apply {
+        setSpan(ForegroundColorSpan(DIM_COLOR), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
     private fun buildTextItem(
         id: String,
-        text: String,
+        text: CharSequence,
         pad: Boolean = false,
         subtitle: String? = null,
         icon: Bitmap? = null
     ): MediaBrowserCompat.MediaItem {
-        val title = if (pad) text.padEnd(PAD_WIDTH) else text
+        val title = if (pad) text.toString().padEnd(PAD_WIDTH) else text
         val builder = MediaDescriptionCompat.Builder()
             .setMediaId(id)
             .setTitle(title)
