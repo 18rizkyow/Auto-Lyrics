@@ -395,6 +395,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btn_wrong_lyrics).setOnClickListener { showWrongLyricsPicker() }
         findViewById<Button>(R.id.btn_clear_cache).setOnClickListener { confirmClearCache() }
 
+        val switchAaShowLyrics = findViewById<SwitchCompat>(R.id.switch_aa_show_lyrics)
+        switchAaShowLyrics.isChecked = prefs.getBoolean("aa_show_lyrics", true)
+        switchAaShowLyrics.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean("aa_show_lyrics", isChecked).apply()
+        }
         val switchAaLyricsArt = findViewById<SwitchCompat>(R.id.switch_aa_lyrics_art)
         switchAaLyricsArt.isChecked = prefs.getBoolean("aa_lyrics_art", true)
         switchAaLyricsArt.setOnCheckedChangeListener { _, isChecked ->

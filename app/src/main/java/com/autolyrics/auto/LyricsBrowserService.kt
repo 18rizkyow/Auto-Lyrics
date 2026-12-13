@@ -48,6 +48,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
     private var aaKaraokeEnabled = false
     private var aaBigLyrics = true
     private var aaLyricsArt = true
+    private var aaShowLyrics = true
     private var aaOffsetMs = 0L
 
     private var lastKaraokeLineIdx = -1
@@ -63,6 +64,13 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
                 }
                 "aa_offset_ms" -> {
                     aaOffsetMs = sp.getLong(key, 0L)
+                    forceRefresh()
+                }
+                "aa_show_lyrics" -> {
+                    aaShowLyrics = sp.getBoolean(key, true)
+                    drawnLineIdx = -1
+                    lastSubtitleText = null
+                    updateMediaSession(mediaTracker.state.value)
                     forceRefresh()
                 }
                 "aa_lyrics_art" -> {
@@ -120,6 +128,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         aaOffsetMs = prefs.getLong("aa_offset_ms", 0L)
         aaBigLyrics = prefs.getBoolean("aa_big_lyrics", true)
         aaLyricsArt = prefs.getBoolean("aa_lyrics_art", true)
+        aaShowLyrics = prefs.getBoolean("aa_show_lyrics", true)
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
 
         mediaSession = MediaSessionCompat(this, "AutoLyrics").apply {
@@ -213,6 +222,13 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             return
         }
 
+        if (!aaShowLyrics) {
+            addTrackHeader(state, items)
+            items.add(buildTextItem("off", "Lyrics are off"))
+            result.sendResult(items)
+            return
+        }
+
         when (state.status) {
             LyricsStatus.NO_MEDIA -> {
                 items.add(buildTextItem("no_media", "Play a song to see lyrics"))
@@ -281,7 +297,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             )
         )
 
-        if (state.lines.isNotEmpty()) {
+        if (aaShowLyrics && state.lines.isNotEmpty()) {
             val posMs = getAaPositionMs()
             val idx = if (state.status == LyricsStatus.FOUND) {
                 findLineIndex(state.lines, posMs).coerceAtLeast(0)
@@ -540,6 +556,15 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
 
         val cover = state.albumArt ?: lastAlbumArt
 
+        // Lyrics switched off: a plain player with cover, song and artist
+        if (!aaShowLyrics && state.track != null) {
+            metaBuilder.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, state.track.title)
+            metaBuilder.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, state.track.artist)
+            cover?.let { metaBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, it) }
+            lastAlbumArt = cover
+            return metaBuilder.build()
+        }
+
         // Timed lyrics are drawn into the album art, so the text slots keep the song and artist
         if (aaLyricsArt && state.track != null && state.status == LyricsStatus.FOUND && state.lines.isNotEmpty()) {
             metaBuilder.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, state.track.title)
@@ -599,7 +624,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
 
     private fun updateSubtitleKaraoke() {
         val state = mediaTracker.state.value
-        if (!state.isPlaying) return
+        if (!state.isPlaying || !aaShowLyrics) return
         if (state.status != LyricsStatus.FOUND && state.status != LyricsStatus.PLAIN_ONLY) return
 
         // With drawn lyrics, only a new line needs a new picture
