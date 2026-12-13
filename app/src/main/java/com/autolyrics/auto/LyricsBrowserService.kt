@@ -45,6 +45,8 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
     private val lyricsArt = LyricsArt()
     private lateinit var musicTab: MusicTab
     private var drawnLineIdx = -1
+    /** Makes each timing button a page the car has not opened before. */
+    private var syncPageCount = 0
 
     private var aaKaraokeEnabled = false
     private var aaBigLyrics = true
@@ -241,6 +243,21 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             return
         }
 
+        // A timing button opened as a page (the car does not hold this app's card)
+        val syncId = parentId.substringBefore('#')
+        if (syncId in SYNC_STEPS || syncId == SYNC_RESET_ID) {
+            applySync(syncId)
+            items.add(
+                buildTextItem(
+                    "sync_done",
+                    "This song: ${formatOffset(mediaTracker.state.value.offsetMs)}",
+                    subtitle = "Go back to adjust again"
+                )
+            )
+            result.sendResult(items)
+            return
+        }
+
         if (parentId == SYNC_MENU_ID) {
             buildSyncMenu(state, items)
             result.sendResult(items)
@@ -284,6 +301,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             LyricsStatus.FOUND -> {
                 addTrackHeader(state, items)
                 buildWindowedLyrics(state, items)
+                items.add(buildBrowsableItem(SYNC_MENU_ID, "Timing", null))
             }
             LyricsStatus.PLAIN_ONLY -> {
                 addTrackHeader(state, items)
@@ -351,10 +369,35 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             items.add(buildTextItem("sync_next", "    ${state.lines.getOrNull(idx + 1)?.text ?: ""}", pad = true, subtitle = nextTrans))
         }
 
+        syncPageCount++
         for ((id, step) in SYNC_STEPS) {
-            items.add(buildTextItem(id, step.label, icon = iconBitmap(step.icon)))
+            items.add(buildSyncButton(id, step.label, iconBitmap(step.icon)))
         }
-        items.add(buildTextItem(SYNC_RESET_ID, "Reset this song", icon = iconBitmap(R.drawable.ic_aa_reset)))
+        items.add(buildSyncButton(SYNC_RESET_ID, "Reset this song", iconBitmap(R.drawable.ic_aa_reset)))
+    }
+
+    private fun buildSyncButton(id: String, label: String, icon: Bitmap?): MediaBrowserCompat.MediaItem {
+        if (aaTakeCard) return buildTextItem(id, label, icon = icon)
+        val description = MediaDescriptionCompat.Builder()
+            .setMediaId("$id#$syncPageCount")
+            .setTitle(label)
+            .setIconBitmap(icon)
+            .build()
+        return MediaBrowserCompat.MediaItem(description, MediaBrowserCompat.MediaItem.FLAG_BROWSABLE)
+    }
+
+    private fun applySync(id: String) {
+        val step = SYNC_STEPS[id]
+        if (step != null) mediaTracker.adjustOffset(step.deltaMs)
+        else mediaTracker.resetOffset()
+
+        // Learn the car's audio lag from nudges that several songs share
+        mediaTracker.currentSongKey()?.let { key ->
+            CarDelayLearner.recordCarNudge(this, key, mediaTracker.state.value.offsetMs, mediaTracker)
+        }
+        resetKaraokeState()
+        notifyChildrenChanged(LYRICS_ID)
+        notifyChildrenChanged(SYNC_MENU_ID)
     }
 
     private val iconCache = mutableMapOf<Int, Bitmap?>()
@@ -854,20 +897,8 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             if (musicTab.play(mediaId)) return
 
             // Car sync buttons adjust the current song's timing (remembered per song)
-            val step = SYNC_STEPS[mediaId]
-            if (step != null || mediaId == SYNC_RESET_ID) {
-                if (step != null) mediaTracker.adjustOffset(step.deltaMs)
-                else mediaTracker.resetOffset()
-
-                // Learn the car's audio lag from nudges that several songs share
-                mediaTracker.currentSongKey()?.let { key ->
-                    CarDelayLearner.recordCarNudge(
-                        this@LyricsBrowserService, key, mediaTracker.state.value.offsetMs, mediaTracker
-                    )
-                }
-                resetKaraokeState()
-                notifyChildrenChanged(LYRICS_ID)
-                notifyChildrenChanged(SYNC_MENU_ID)
+            if (mediaId in SYNC_STEPS || mediaId == SYNC_RESET_ID) {
+                applySync(mediaId)
                 return
             }
 
