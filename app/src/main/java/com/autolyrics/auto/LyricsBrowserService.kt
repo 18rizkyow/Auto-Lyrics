@@ -51,6 +51,8 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
     private var aaLyricsArt = true
     private var aaShowLyrics = true
     private var aaFullArt = false
+    /** Off: the app is only a lyrics reader and Spotify keeps the dashboard card. */
+    private var aaTakeCard = false
     private var aaOffsetMs = 0L
 
     private var lastKaraokeLineIdx = -1
@@ -74,6 +76,13 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
                     lastSubtitleText = null
                     updateMediaSession(mediaTracker.state.value)
                     forceRefresh()
+                }
+                "aa_take_card" -> {
+                    aaTakeCard = sp.getBoolean(key, false)
+                    drawnLineIdx = -1
+                    lastSubtitleText = null
+                    mediaSession.isActive = aaTakeCard
+                    updateMediaSession(mediaTracker.state.value)
                 }
                 "aa_full_art" -> {
                     aaFullArt = sp.getBoolean(key, false)
@@ -139,11 +148,12 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         aaLyricsArt = prefs.getBoolean("aa_lyrics_art", true)
         aaShowLyrics = prefs.getBoolean("aa_show_lyrics", true)
         aaFullArt = prefs.getBoolean("aa_full_art", false)
+        aaTakeCard = prefs.getBoolean("aa_take_card", false)
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
 
         mediaSession = MediaSessionCompat(this, "AutoLyrics").apply {
             setCallback(SessionCallback())
-            isActive = true
+            isActive = aaTakeCard
         }
         sessionToken = mediaSession.sessionToken
 
@@ -175,7 +185,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             while (isActive) {
                 delay(SESSION_REFRESH_MS)
                 val state = mediaTracker.state.value
-                if (state.isPlaying && state.track != null) {
+                if (aaTakeCard && state.isPlaying && state.track != null) {
                     mediaSession.isActive = true
                     mediaSession.setPlaybackState(buildPlaybackState(state))
                 }
@@ -216,7 +226,6 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         // otherwise Android Auto lumps playable items into an extra "More" tab.)
         if (parentId == ROOT_ID) {
             items.add(buildBrowsableItem(LYRICS_ID, "Lyrics", null))
-            items.add(buildBrowsableItem(SYNC_MENU_ID, "Sync", null))
             items.add(buildBrowsableItem(MusicTab.ROOT, "Up next", null))
             result.sendResult(items)
             return
@@ -623,6 +632,17 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
     }
 
     private fun updateMediaSession(state: LyricsState) {
+        if (!aaTakeCard) {
+            // Report nothing as playing, so the car keeps showing the music app
+            mediaSession.setMetadata(MediaMetadataCompat.Builder().build())
+            mediaSession.setPlaybackState(
+                PlaybackStateCompat.Builder()
+                    .setState(PlaybackStateCompat.STATE_NONE, 0L, 0f)
+                    .setActions(PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID)
+                    .build()
+            )
+            return
+        }
         val trackChanged = state.track?.title != displayedTrackTitle
         if (trackChanged) {
             mediaSession.isActive = true
@@ -640,7 +660,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
 
     private fun updateSubtitleKaraoke() {
         val state = mediaTracker.state.value
-        if (!state.isPlaying || !aaShowLyrics) return
+        if (!aaTakeCard || !state.isPlaying || !aaShowLyrics) return
         if (state.status != LyricsStatus.FOUND && state.status != LyricsStatus.PLAIN_ONLY) return
 
         // With drawn lyrics, only a new line needs a new picture
