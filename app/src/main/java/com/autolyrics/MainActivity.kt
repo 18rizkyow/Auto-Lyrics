@@ -339,6 +339,14 @@ class MainActivity : AppCompatActivity() {
                 View.GONE else View.VISIBLE
         }
 
+        val advanced = findViewById<View>(R.id.layout_advanced)
+        val advancedToggle = findViewById<TextView>(R.id.tv_advanced_toggle)
+        advancedToggle.setOnClickListener {
+            val show = advanced.visibility != View.VISIBLE
+            advanced.visibility = if (show) View.VISIBLE else View.GONE
+            advancedToggle.text = if (show) "Hide advanced" else "Show advanced"
+        }
+
         findViewById<Button>(R.id.btn_performance_mode).setOnClickListener {
             startActivity(Intent(this, PerformanceActivity::class.java))
         }
