@@ -232,7 +232,12 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         }
 
         if (parentId == MusicTab.ROOT) {
-            result.sendResult(musicTab.items())
+            result.sendResult(musicTab.items(asFolders = !aaTakeCard))
+            return
+        }
+
+        if (musicTab.isQueueEntry(parentId)) {
+            result.sendResult(musicTab.open(parentId))
             return
         }
 
@@ -439,7 +444,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         if (icon != null) builder.setIconBitmap(icon)
         return MediaBrowserCompat.MediaItem(
             builder.build(),
-            MediaBrowserCompat.MediaItem.FLAG_PLAYABLE
+            if (aaTakeCard) MediaBrowserCompat.MediaItem.FLAG_PLAYABLE else 0
         )
     }
 
@@ -632,6 +637,14 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
     }
 
     private fun updateMediaSession(state: LyricsState) {
+        val trackChanged = state.track?.title != displayedTrackTitle
+        if (trackChanged) {
+            mediaSession.isActive = true
+            lastSubtitleText = null
+            lastAlbumArt = null
+            resetKaraokeState()
+        }
+
         if (!aaTakeCard) {
             // Report nothing as playing, so the car keeps showing the music app
             mediaSession.setMetadata(MediaMetadataCompat.Builder().build())
@@ -642,13 +655,6 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
                     .build()
             )
             return
-        }
-        val trackChanged = state.track?.title != displayedTrackTitle
-        if (trackChanged) {
-            mediaSession.isActive = true
-            lastSubtitleText = null
-            lastAlbumArt = null
-            resetKaraokeState()
         }
 
         val lyricText = getSubtitleText(state)
@@ -761,6 +767,9 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             resetKaraokeState()
             notifyChildrenChanged(LYRICS_ID)
             notifyChildrenChanged(SYNC_MENU_ID)
+            notifyChildrenChanged(MusicTab.ROOT)
+            // The player's queue can arrive a moment after the song does
+            handler.postDelayed({ notifyChildrenChanged(MusicTab.ROOT) }, 1500L)
             return
         }
 
