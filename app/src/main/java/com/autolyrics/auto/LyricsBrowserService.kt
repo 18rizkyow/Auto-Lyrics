@@ -7,9 +7,6 @@ import android.media.session.PlaybackState
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
 import android.support.v4.media.MediaBrowserCompat
 import android.support.v4.media.MediaDescriptionCompat
 import android.support.v4.media.MediaMetadataCompat
@@ -142,7 +139,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
 
         /** Lyrics tab: one earlier line, the current one, then this many more. */
         private const val UPCOMING_LINES = 2
-        private const val DIM_COLOR = 0xFF7A7A80.toInt()
+        private const val BLANK_TITLE = "\u200B"
         private const val WINDOW_SIZE = 4
         private const val PLAIN_WINDOW_SIZE = 4
 
@@ -491,15 +488,18 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
     ) {
         val lines = state.lines
         // Keep the current line on the second row even at the start of a song
-        if (current == 0) items.add(buildTextItem("lead", dimmed("♪")))
+        if (current == 0) items.add(buildTextItem("lead", BLANK_TITLE, subtitle = "♪"))
 
         for (i in maxOf(current - 1, 0)..minOf(lines.size - 1, current + UPCOMING_LINES)) {
             val isCurrent = i == current
             val text = shown(state, i, if (isCurrent) currentText(lines[i]) else lines[i].text).ifBlank { "♪" }
-            val title: CharSequence =
-                if (isCurrent) "▶  $text".padEnd(PAD_WIDTH) else dimmed("    $text".padEnd(PAD_WIDTH))
             val trans = state.translatedLines?.getOrNull(i)?.takeIf { it.isNotBlank() }
-            items.add(buildTextItem("line_$i", title, subtitle = trans))
+            // The car ignores text colours but draws the small second line grey,
+            // so other lines go there under an invisible title
+            items.add(
+                if (isCurrent) buildTextItem("line_$i", "▶  $text".padEnd(PAD_WIDTH), subtitle = trans)
+                else buildTextItem("line_$i", BLANK_TITLE, subtitle = text)
+            )
         }
     }
 
@@ -520,10 +520,6 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             }
         }
         return latinResult
-    }
-
-    private fun dimmed(text: String) = SpannableString(text).apply {
-        setSpan(ForegroundColorSpan(DIM_COLOR), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
     private fun buildTextItem(
