@@ -853,7 +853,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
 
         if (state.romanizedLines !== displayedRomaji) {
             displayedRomaji = state.romanizedLines
-            notifyChildrenChanged(LYRICS_ID)
+            notifyLyricsChanged()
         }
 
         if (trackChanged) {
