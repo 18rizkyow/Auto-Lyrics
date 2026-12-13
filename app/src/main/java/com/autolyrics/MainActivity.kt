@@ -3,6 +3,7 @@ package com.autolyrics
 import android.animation.ValueAnimator
 import android.content.ComponentName
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.Bitmap
@@ -306,6 +307,11 @@ class MainActivity : AppCompatActivity() {
 
         setupScrollDetection()
 
+        // In landscape the title bar would leave no room for the lyrics
+        if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            appBar.visibility = View.GONE
+        }
+
         btnPermission.setOnClickListener {
             startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
         }
@@ -539,7 +545,6 @@ class MainActivity : AppCompatActivity() {
                             renderSyncedLyrics(state)
                         }
                         LyricsStatus.PLAIN_ONLY -> {
-                            stopPlainScroll()
                             val hasTrans = state.translatedLines != null
                             val sb = SpannableStringBuilder()
                             sb.append("ℹ  Lyrics are not synced to playback\n\n")
@@ -665,6 +670,17 @@ class MainActivity : AppCompatActivity() {
             setPadding((20 * dp).toInt(), (8 * dp).toInt(), (12 * dp).toInt(), 0)
         }
 
+        // Kept inside the scrolling view: a dialog message plus a custom view doesn't scroll reliably
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(TextView(this@MainActivity).apply {
+                text = "Tried from the top until one has synced lyrics. Untick any you don't want."
+                textSize = 14f
+                setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
+            })
+            addView(list)
+        }
+
         fun render() {
             list.removeAllViews()
             order.forEachIndexed { index, source ->
@@ -704,8 +720,7 @@ class MainActivity : AppCompatActivity() {
 
         val dialog = AlertDialog.Builder(this)
             .setTitle("Lyrics sources")
-            .setMessage("Tried from the top until one has synced lyrics. Untick any you don't want.")
-            .setView(ScrollView(this).apply { addView(list) })
+            .setView(ScrollView(this).apply { addView(content) })
             .setPositiveButton("Save") { _, _ ->
                 if (disabled.size == order.size) {
                     Toast.makeText(this, "Keep at least one source ticked", Toast.LENGTH_SHORT).show()
@@ -1205,15 +1220,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startPlainScroll(state: LyricsState) {
-        val durationMs = state.track?.durationMs ?: 0
-        if (durationMs <= 0 || state.lines.isEmpty()) {
-            scrollView.scrollTo(0, 0)
-            return
-        }
+        // Restart the animation, but remember the track so a redraw doesn't undo the user's scroll
+        plainScrollAnimator?.cancel()
+        plainScrollAnimator = null
 
         val trackTitle = state.track?.title
         val isNewTrack = trackTitle != lastPlainTrackTitle
         lastPlainTrackTitle = trackTitle
+
+        val durationMs = state.track?.durationMs ?: 0
+        if (durationMs <= 0 || state.lines.isEmpty()) {
+            if (isNewTrack) scrollView.scrollTo(0, 0)
+            return
+        }
 
         tvLyrics.post {
             val maxScroll = tvLyrics.height - scrollView.height
