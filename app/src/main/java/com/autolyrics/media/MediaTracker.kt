@@ -1,5 +1,6 @@
 package com.autolyrics.media
 
+import com.autolyrics.lyrics.RomajiMatcher
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Bitmap
@@ -176,6 +177,7 @@ class MediaTracker private constructor(context: Context) {
             albumArt = art,
             albumColors = null,
             translatedLines = null,
+            romanizedLines = null,
             detectedLanguage = null
         )
         fetchLyrics(track)
@@ -397,6 +399,7 @@ class MediaTracker private constructor(context: Context) {
                             updateCurrentPosition()
                         }
                         translateIfNeeded(lines, track)
+                        romanizeIfNeeded(lines, track)
                     }
 
                     val cacheAge = lyricsCache.getAge(track.title, track.artist)
@@ -426,6 +429,7 @@ class MediaTracker private constructor(context: Context) {
                             updateCurrentPosition()
                         }
                         translateIfNeeded(result.lines, track)
+                        romanizeIfNeeded(result.lines, track)
                     } else if (cached == null) {
                         // Nothing found: either there's no signal (retry later) or the song has no lyrics
                         val offline = !isOnline()
@@ -670,6 +674,33 @@ class MediaTracker private constructor(context: Context) {
         return null
     }
 
+    /** Romaji answers already fetched, so replaying a song does not ask again. */
+    private val romajiCache = mutableMapOf<String, Map<String, String>>()
+    private var romajiJob: Job? = null
+
+    private fun romanizeIfNeeded(lines: List<LyricLine>, track: TrackInfo) {
+        romajiJob?.cancel()
+        // Never keep the answer for an earlier set of lines
+        if (_state.value.romanizedLines != null) _state.value = _state.value.copy(romanizedLines = null)
+        val texts = lines.map { it.text }
+        if (!prefs.getBoolean("aa_latin", true) || !RomajiMatcher.needsDictionary(texts)) return
+
+        romajiJob = scope.launch(Dispatchers.IO) {
+            val key = "${track.title}|${track.artist}"
+            val pairs = synchronized(romajiCache) { romajiCache[key] }
+                ?: runCatching {
+                    NetEaseClient.romajiPairs(track.title, track.artist, track.durationMs)
+                }.getOrNull()?.also { synchronized(romajiCache) { romajiCache[key] = it } }
+                ?: return@launch
+            val romanized = RomajiMatcher.align(texts, pairs) ?: return@launch
+            withContext(Dispatchers.Main) {
+                if (_state.value.track == track && _state.value.lines === lines) {
+                    _state.value = _state.value.copy(romanizedLines = romanized)
+                }
+            }
+        }
+    }
+
     private fun translateIfNeeded(lines: List<LyricLine>, track: TrackInfo) {
         if (!prefs.getBoolean("translation_enabled", false)) return
         translationJob?.cancel()
@@ -797,6 +828,7 @@ class MediaTracker private constructor(context: Context) {
                     status = result.status,
                     source = "${result.source} (your pick)",
                     translatedLines = null,
+                    romanizedLines = null,
                     detectedLanguage = null
                 )
                 if (result.status == LyricsStatus.FOUND) updateCurrentPosition()
@@ -813,7 +845,7 @@ class MediaTracker private constructor(context: Context) {
         _state.value = _state.value.copy(
             lines = emptyList(), currentIndex = -1, currentWordIndex = -1,
             status = LyricsStatus.LOADING, source = "",
-            translatedLines = null, detectedLanguage = null
+            translatedLines = null, romanizedLines = null, detectedLanguage = null
         )
         fetchLyrics(track)
     }

@@ -63,6 +63,8 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
     private var aaLatin = true
     private var latinSource: List<LyricLine>? = null
     private var latinResult: List<LyricLine> = emptyList()
+    private var latinRomaji: List<String?>? = null
+    private var displayedRomaji: List<String?>? = null
     private var aaOffsetMs = 0L
 
     private var lastKaraokeLineIdx = -1
@@ -370,12 +372,12 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             val curText = if (curLine != null && aaKaraokeEnabled && curLine.words.isNotEmpty()) {
                 buildKaraokeText(curLine, idx, posMs, BROWSE_KARAOKE_WINDOW_MS)
             } else {
-                curLine?.text?.let { latin(it) } ?: "♪"
+                curLine?.text?.let { shown(state, idx, it) } ?: "♪"
             }
             val curTrans = state.translatedLines?.getOrNull(idx)?.takeIf { it.isNotBlank() }
             items.add(buildTextItem("sync_cur", "▶  $curText", pad = true, subtitle = curTrans))
             val nextTrans = state.translatedLines?.getOrNull(idx + 1)?.takeIf { it.isNotBlank() }
-            items.add(buildTextItem("sync_next", "    ${latin(state.lines.getOrNull(idx + 1)?.text ?: "")}", pad = true, subtitle = nextTrans))
+            items.add(buildTextItem("sync_next", "    ${state.lines.getOrNull(idx + 1)?.let { shown(state, idx + 1) } ?: ""}", pad = true, subtitle = nextTrans))
         }
 
         syncPageCount++
@@ -463,7 +465,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         val aaCurrentIdx = findLineIndex(lines, posMs).coerceAtLeast(0)
 
         addLineWindow(state, aaCurrentIdx, items) { line ->
-            if (aaKaraokeEnabled && line.words.isNotEmpty() && latin(line.text) == line.text) {
+            if (aaKaraokeEnabled && line.words.isNotEmpty() && shown(state, aaCurrentIdx) == line.text) {
                 buildKaraokeText(line, aaCurrentIdx, posMs, BROWSE_KARAOKE_WINDOW_MS)
             } else {
                 line.text
@@ -487,7 +489,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
 
         for (i in maxOf(current - PREVIOUS_LINES, 0)..minOf(lines.size - 1, current + UPCOMING_LINES)) {
             val isCurrent = i == current
-            val text = latin(if (isCurrent) currentText(lines[i]) else lines[i].text).ifBlank { "♪" }
+            val text = shown(state, i, if (isCurrent) currentText(lines[i]) else lines[i].text).ifBlank { "♪" }
             val title: CharSequence =
                 if (isCurrent) "▶  $text".padEnd(PAD_WIDTH) else dimmed("    $text".padEnd(PAD_WIDTH))
             val trans = state.translatedLines?.getOrNull(i)?.takeIf { it.isNotBlank() }
@@ -495,14 +497,21 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         }
     }
 
-    private fun latin(text: String) = if (aaLatin) Romanizer.romanize(text) else text
+    /** Line [i] as shown: ready-made romaji first, then the local converter. */
+    private fun shown(state: LyricsState, i: Int, text: String = state.lines[i].text): String {
+        if (!aaLatin) return text
+        return state.romanizedLines?.getOrNull(i) ?: Romanizer.romanize(text)
+    }
 
     /** Same list object for the same song, so the drawn picture can be cached. */
-    private fun latinLines(lines: List<LyricLine>): List<LyricLine> {
-        if (!aaLatin) return lines
-        if (lines !== latinSource) {
-            latinSource = lines
-            latinResult = lines.map { it.copy(text = latin(it.text), words = emptyList()) }
+    private fun latinLines(state: LyricsState): List<LyricLine> {
+        if (!aaLatin) return state.lines
+        if (state.lines !== latinSource || state.romanizedLines !== latinRomaji) {
+            latinSource = state.lines
+            latinRomaji = state.romanizedLines
+            latinResult = state.lines.mapIndexed { i, line ->
+                line.copy(text = shown(state, i), words = emptyList())
+            }
         }
         return latinResult
     }
@@ -609,10 +618,10 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             val lineIdx = findLineIndex(state.lines, posMs)
             val line = state.lines.getOrNull(lineIdx)
             if (line != null) {
-                val original = if (aaKaraokeEnabled && line.words.isNotEmpty() && latin(line.text) == line.text) {
+                val original = if (aaKaraokeEnabled && line.words.isNotEmpty() && shown(state, lineIdx) == line.text) {
                     buildKaraokeText(line, lineIdx, posMs, SUBTITLE_KARAOKE_WINDOW_MS)
                 } else {
-                    latin(line.text)
+                    shown(state, lineIdx)
                 }
                 val trans = state.translatedLines?.getOrNull(lineIdx)?.takeIf { it.isNotBlank() }
                 return if (trans != null) "$original\n$trans" else original
@@ -625,7 +634,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
                 ((posMs.toFloat() / durationMs) * state.lines.size).toInt()
                     .coerceIn(0, state.lines.size - 1)
             } else { 0 }
-            val original = latin(state.lines[idx].text)
+            val original = shown(state, idx)
             val trans = state.translatedLines?.getOrNull(idx)?.takeIf { it.isNotBlank() }
             return if (trans != null) "$original\n$trans" else original
         }
@@ -684,7 +693,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             val lineIdx = findLineIndex(state.lines, getAaPositionMs())
             metaBuilder.putBitmap(
                 MediaMetadataCompat.METADATA_KEY_ALBUM_ART,
-                lyricsArt.render(latinLines(state.lines), lineIdx, cover, aaFullArt)
+                lyricsArt.render(latinLines(state), lineIdx, cover, aaFullArt)
             )
             drawnLineIdx = lineIdx
             lastAlbumArt = cover
@@ -841,6 +850,11 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
     private fun throttledNotifyChildren(state: LyricsState) {
         val statusChanged = state.status != displayedStatus
         val trackChanged = state.track?.title != displayedTrackTitle
+
+        if (state.romanizedLines !== displayedRomaji) {
+            displayedRomaji = state.romanizedLines
+            notifyChildrenChanged(LYRICS_ID)
+        }
 
         if (trackChanged) {
             displayedWindowStart = -1

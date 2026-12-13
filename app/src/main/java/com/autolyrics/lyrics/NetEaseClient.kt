@@ -51,7 +51,8 @@ object NetEaseClient {
 
     data class LyricResponse(
         @SerializedName("code") val code: Int?,
-        @SerializedName("lrc") val lrc: LyricBlock?
+        @SerializedName("lrc") val lrc: LyricBlock?,
+        @SerializedName("romalrc") val romalrc: LyricBlock? = null
     )
 
     data class LyricBlock(
@@ -75,6 +76,16 @@ object NetEaseClient {
     fun getLyrics(trackName: String, artistName: String, durationMs: Long): NetEaseResult? {
         val songId = findSongId(trackName, artistName, durationMs) ?: return null
         return lyricsForSong(songId)
+    }
+
+    /** Japanese line to romaji for this song, or null when NetEase has none. */
+    fun romajiPairs(trackName: String, artistName: String, durationMs: Long): Map<String, String>? {
+        val songId = findSongId(trackName, artistName, durationMs) ?: return null
+        val response = fetchLyricResponse(songId) ?: return null
+        val japanese = response.lrc?.lyric ?: return null
+        val romaji = response.romalrc?.lyric?.takeIf { it.isNotBlank() } ?: return null
+        return RomajiMatcher.pair(normalizeTimestamps(japanese), normalizeTimestamps(romaji))
+            .takeIf { it.isNotEmpty() }
     }
 
     /** Lyrics for a specific NetEase song id (credit lines removed). */
@@ -166,12 +177,16 @@ object NetEaseClient {
         return best?.id
     }
 
-    private fun fetchLyric(songId: Long): String? {
+    private fun fetchLyric(songId: Long): String? =
+        fetchLyricResponse(songId)?.lrc?.lyric?.takeIf { it.isNotBlank() }
+
+    private fun fetchLyricResponse(songId: Long): LyricResponse? {
         val url = "$BASE_URL/song/lyric".toHttpUrl().newBuilder()
             .addQueryParameter("id", songId.toString())
             .addQueryParameter("lv", "1")
             .addQueryParameter("kv", "1")
             .addQueryParameter("tv", "-1")
+            .addQueryParameter("rv", "-1")
             .build()
 
         val request = Request.Builder()
@@ -184,7 +199,7 @@ object NetEaseClient {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@use null
                 val json = response.body?.string() ?: return@use null
-                gson.fromJson(json, LyricResponse::class.java)?.lrc?.lyric?.takeIf { it.isNotBlank() }
+                gson.fromJson(json, LyricResponse::class.java)
             }
         } catch (_: Exception) {
             null
