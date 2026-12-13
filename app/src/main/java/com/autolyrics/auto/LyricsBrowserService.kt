@@ -42,6 +42,8 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
     private var displayedTrackTitle: String? = null
     private var lastSubtitleText: String? = null
     private var lastAlbumArt: Bitmap? = null
+    private val lyricsArt = LyricsArt()
+    private var drawnLineIdx = -1
 
     private var aaKaraokeEnabled = true
     private var aaBigLyrics = true
@@ -528,6 +530,22 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             }
         }
 
+        val cover = state.albumArt ?: lastAlbumArt
+
+        // Timed lyrics are drawn into the album art, so the text slots keep the song and artist
+        if (state.track != null && state.status == LyricsStatus.FOUND && state.lines.isNotEmpty()) {
+            metaBuilder.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, state.track.title)
+            metaBuilder.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, state.track.artist)
+            val lineIdx = findLineIndex(state.lines, getAaPositionMs())
+            metaBuilder.putBitmap(
+                MediaMetadataCompat.METADATA_KEY_ALBUM_ART,
+                lyricsArt.render(state.lines, lineIdx, cover)
+            )
+            drawnLineIdx = lineIdx
+            lastAlbumArt = cover
+            return metaBuilder.build()
+        }
+
         if (aaBigLyrics && state.track != null) {
             // Big line: the lyric (or the song name / a note while there is no lyric yet)
             val bigText = lyricText.ifBlank {
@@ -575,6 +593,14 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         val state = mediaTracker.state.value
         if (!state.isPlaying) return
         if (state.status != LyricsStatus.FOUND && state.status != LyricsStatus.PLAIN_ONLY) return
+
+        // With drawn lyrics, only a new line needs a new picture
+        if (state.status == LyricsStatus.FOUND) {
+            if (findLineIndex(state.lines, getAaPositionMs()) == drawnLineIdx) return
+            mediaSession.setMetadata(buildMetadata(state, ""))
+            mediaSession.setPlaybackState(buildPlaybackState(state))
+            return
+        }
 
         val lyricText = getSubtitleText(state)
         if (lyricText == lastSubtitleText) return

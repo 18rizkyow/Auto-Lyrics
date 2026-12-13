@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit
  */
 object UpdateChecker {
 
-    const val REPO = "wardy-uk1/Auto-Lyrics"
+    const val REPO = "18rizkyow/Auto-Lyrics"
     private const val LATEST_URL = "https://api.github.com/repos/$REPO/releases/latest"
     private const val PREFS = "auto_lyrics_prefs"
     private const val KEY_LAST_CHECK = "update_last_check"
