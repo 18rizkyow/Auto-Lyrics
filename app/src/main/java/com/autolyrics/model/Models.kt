@@ -49,6 +49,8 @@ data class LyricsState(
     val albumArt: Bitmap? = null,
     val albumColors: AlbumColors? = null,
     val translatedLines: List<String>? = null,
+    /** Romaji for Japanese lines that need a dictionary, indexed like [lines]. */
+    val romanizedLines: List<String?>? = null,
     val detectedLanguage: String? = null,
     /** True while the phone has no working internet connection. */
     val isOffline: Boolean = false,
