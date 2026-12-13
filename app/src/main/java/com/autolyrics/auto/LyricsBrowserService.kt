@@ -88,6 +88,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
                     lastSubtitleText = null
                     mediaSession.isActive = aaTakeCard
                     updateMediaSession(mediaTracker.state.value)
+                    forceRefresh()
                 }
                 "aa_full_art" -> {
                     aaFullArt = sp.getBoolean(key, false)
