@@ -138,7 +138,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         private const val ICON_PX = 96
 
         /** Lyrics tab: one earlier line, the current one, then this many more. */
-        private const val UPCOMING_LINES = 1
+        private const val UPCOMING_LINES = 2
         private const val WINDOW_SIZE = 4
         private const val PLAIN_WINDOW_SIZE = 4
 
