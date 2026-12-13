@@ -372,7 +372,7 @@ class MainActivity : AppCompatActivity() {
         switchAaKaraoke = findViewById(R.id.switch_aa_karaoke)
         tvAaDelay = findViewById(R.id.tv_aa_delay)
 
-        switchAaKaraoke.isChecked = prefs.getBoolean("aa_karaoke_enabled", true)
+        switchAaKaraoke.isChecked = prefs.getBoolean("aa_karaoke_enabled", false)
         aaOffsetMs = prefs.getLong("aa_offset_ms", 0L)
         updateAaDelayDisplay()
 

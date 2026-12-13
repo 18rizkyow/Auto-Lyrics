@@ -45,7 +45,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
     private val lyricsArt = LyricsArt()
     private var drawnLineIdx = -1
 
-    private var aaKaraokeEnabled = true
+    private var aaKaraokeEnabled = false
     private var aaBigLyrics = true
     private var aaOffsetMs = 0L
 
@@ -57,7 +57,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
             when (key) {
                 "aa_karaoke_enabled" -> {
-                    aaKaraokeEnabled = sp.getBoolean(key, true)
+                    aaKaraokeEnabled = sp.getBoolean(key, false)
                     forceRefresh()
                 }
                 "aa_offset_ms" -> {
@@ -109,7 +109,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         mediaTracker = MediaTracker.getInstance(this)
 
         val prefs = getSharedPreferences("auto_lyrics_prefs", MODE_PRIVATE)
-        aaKaraokeEnabled = prefs.getBoolean("aa_karaoke_enabled", true)
+        aaKaraokeEnabled = prefs.getBoolean("aa_karaoke_enabled", false)
         aaOffsetMs = prefs.getLong("aa_offset_ms", 0L)
         aaBigLyrics = prefs.getBoolean("aa_big_lyrics", true)
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
