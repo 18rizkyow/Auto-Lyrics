@@ -138,8 +138,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         private const val ICON_PX = 96
 
         /** Lyrics tab: one earlier line, the current one, then this many more. */
-        private const val UPCOMING_LINES = 2
-        private const val BLANK_TITLE = "\u200B"
+        private const val UPCOMING_LINES = 1
         private const val WINDOW_SIZE = 4
         private const val PLAIN_WINDOW_SIZE = 4
 
@@ -360,6 +359,13 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             )
         )
 
+        syncPageCount++
+        for (id in listOf("sync_minus_100", "sync_plus_100", "sync_minus_500", "sync_plus_500")) {
+            val step = SYNC_STEPS.getValue(id)
+            items.add(buildSyncButton(id, step.label, iconBitmap(step.icon)))
+        }
+        items.add(buildSyncButton(SYNC_RESET_ID, "Reset this song", iconBitmap(R.drawable.ic_aa_reset)))
+
         if (aaShowLyrics && state.lines.isNotEmpty()) {
             val posMs = getAaPositionMs()
             val idx = if (state.status == LyricsStatus.FOUND) {
@@ -383,12 +389,6 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             val nextTrans = state.translatedLines?.getOrNull(idx + 1)?.takeIf { it.isNotBlank() }
             items.add(buildTextItem("sync_next", "    ${state.lines.getOrNull(idx + 1)?.let { shown(state, idx + 1) } ?: ""}", pad = true, subtitle = nextTrans))
         }
-
-        syncPageCount++
-        for ((id, step) in SYNC_STEPS) {
-            items.add(buildSyncButton(id, step.label, iconBitmap(step.icon)))
-        }
-        items.add(buildSyncButton(SYNC_RESET_ID, "Reset this song", iconBitmap(R.drawable.ic_aa_reset)))
     }
 
     private fun buildSyncButton(id: String, label: String, icon: Bitmap?): MediaBrowserCompat.MediaItem {
@@ -489,7 +489,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
     ) {
         val lines = state.lines
         // Keep the current line on the second row even at the start of a song
-        if (current == 0) items.add(buildTextItem("lead", BLANK_TITLE, subtitle = "♪"))
+        if (current == 0) items.add(buildTextItem("lead", null, subtitle = "♪"))
 
         for (i in maxOf(current - 1, 0)..minOf(lines.size - 1, current + UPCOMING_LINES)) {
             val isCurrent = i == current
@@ -498,8 +498,8 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             // The car ignores text colours but draws the small second line grey,
             // so other lines go there under an invisible title
             items.add(
-                if (isCurrent) buildTextItem("line_$i", "▶  $text".padEnd(PAD_WIDTH), subtitle = trans)
-                else buildTextItem("line_$i", BLANK_TITLE, subtitle = text)
+                if (isCurrent) buildTextItem("line_$i", text.padEnd(PAD_WIDTH), subtitle = trans)
+                else buildTextItem("line_$i", null, subtitle = text)
             )
         }
     }
@@ -525,12 +525,12 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
 
     private fun buildTextItem(
         id: String,
-        text: CharSequence,
+        text: CharSequence?,
         pad: Boolean = false,
         subtitle: String? = null,
         icon: Bitmap? = null
     ): MediaBrowserCompat.MediaItem {
-        val title = if (pad) text.toString().padEnd(PAD_WIDTH) else text
+        val title = if (pad) text?.toString()?.padEnd(PAD_WIDTH) else text
         val builder = MediaDescriptionCompat.Builder()
             .setMediaId(id)
             .setTitle(title)
