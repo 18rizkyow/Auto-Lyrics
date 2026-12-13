@@ -47,6 +47,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
 
     private var aaKaraokeEnabled = false
     private var aaBigLyrics = true
+    private var aaLyricsArt = true
     private var aaOffsetMs = 0L
 
     private var lastKaraokeLineIdx = -1
@@ -63,6 +64,12 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
                 "aa_offset_ms" -> {
                     aaOffsetMs = sp.getLong(key, 0L)
                     forceRefresh()
+                }
+                "aa_lyrics_art" -> {
+                    aaLyricsArt = sp.getBoolean(key, true)
+                    drawnLineIdx = -1
+                    lastSubtitleText = null
+                    updateMediaSession(mediaTracker.state.value)
                 }
                 "aa_big_lyrics" -> {
                     aaBigLyrics = sp.getBoolean(key, true)
@@ -112,6 +119,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         aaKaraokeEnabled = prefs.getBoolean("aa_karaoke_enabled", false)
         aaOffsetMs = prefs.getLong("aa_offset_ms", 0L)
         aaBigLyrics = prefs.getBoolean("aa_big_lyrics", true)
+        aaLyricsArt = prefs.getBoolean("aa_lyrics_art", true)
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
 
         mediaSession = MediaSessionCompat(this, "AutoLyrics").apply {
@@ -533,7 +541,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         val cover = state.albumArt ?: lastAlbumArt
 
         // Timed lyrics are drawn into the album art, so the text slots keep the song and artist
-        if (state.track != null && state.status == LyricsStatus.FOUND && state.lines.isNotEmpty()) {
+        if (aaLyricsArt && state.track != null && state.status == LyricsStatus.FOUND && state.lines.isNotEmpty()) {
             metaBuilder.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, state.track.title)
             metaBuilder.putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, state.track.artist)
             val lineIdx = findLineIndex(state.lines, getAaPositionMs())
@@ -595,7 +603,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         if (state.status != LyricsStatus.FOUND && state.status != LyricsStatus.PLAIN_ONLY) return
 
         // With drawn lyrics, only a new line needs a new picture
-        if (state.status == LyricsStatus.FOUND) {
+        if (aaLyricsArt && state.status == LyricsStatus.FOUND) {
             if (findLineIndex(state.lines, getAaPositionMs()) == drawnLineIdx) return
             mediaSession.setMetadata(buildMetadata(state, ""))
             mediaSession.setPlaybackState(buildPlaybackState(state))
