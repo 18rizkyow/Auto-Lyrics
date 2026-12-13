@@ -130,7 +130,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
     override fun onCreate() {
         super.onCreate()
         mediaTracker = MediaTracker.getInstance(this)
-        musicTab = MusicTab(this, mediaTracker)
+        musicTab = MusicTab(mediaTracker)
 
         val prefs = getSharedPreferences("auto_lyrics_prefs", MODE_PRIVATE)
         aaKaraokeEnabled = prefs.getBoolean("aa_karaoke_enabled", false)
@@ -187,7 +187,6 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         getSharedPreferences("auto_lyrics_prefs", MODE_PRIVATE)
             .unregisterOnSharedPreferenceChangeListener(prefsListener)
         scope.cancel()
-        musicTab.release()
         mediaSession.isActive = false
         mediaSession.release()
         super.onDestroy()
@@ -218,13 +217,13 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         if (parentId == ROOT_ID) {
             items.add(buildBrowsableItem(LYRICS_ID, "Lyrics", null))
             items.add(buildBrowsableItem(SYNC_MENU_ID, "Sync", null))
-            items.add(buildBrowsableItem(MusicTab.ROOT, "Music (test)", null))
+            items.add(buildBrowsableItem(MusicTab.ROOT, "Up next", null))
             result.sendResult(items)
             return
         }
 
-        if (musicTab.handles(parentId)) {
-            musicTab.load(parentId, result)
+        if (parentId == MusicTab.ROOT) {
+            result.sendResult(musicTab.items())
             return
         }
 

@@ -108,12 +108,12 @@ class LyricsArt {
 
     private companion object {
         const val SIZE = 480
-        const val LEFT = 32
-        /** Wider on the right: the car draws the app badge there. */
-        const val RIGHT = 80
+        /** Cards narrower than they are tall crop the sides of the picture. */
+        const val LEFT = 64
+        const val RIGHT = 64
         const val BASELINE = 132f
         const val MAX_TEXT = 46f
-        const val MIN_TEXT = 32f
+        const val MIN_TEXT = 28f
         const val PAGE_CURRENT = 40f
         const val PAGE_OTHER = 32f
         const val GAP = 20
