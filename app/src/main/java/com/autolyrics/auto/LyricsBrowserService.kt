@@ -253,7 +253,9 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         }
 
         if (parentId == MusicTab.ROOT) {
-            result.sendResult(musicTab.items(asFolders = !aaTakeCard))
+            items.add(buildBrowsableItem(SYNC_MENU_ID, "Timing", null))
+            items.addAll(musicTab.items(asFolders = !aaTakeCard))
+            result.sendResult(items)
             return
         }
 
@@ -321,7 +323,6 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
                 // With Spotify on the card its mini player already names the song
                 if (aaTakeCard) addTrackHeader(state, items)
                 buildWindowedLyrics(state, items)
-                items.add(buildBrowsableItem(SYNC_MENU_ID, "Timing", null))
             }
             LyricsStatus.PLAIN_ONLY -> {
                 if (aaTakeCard) addTrackHeader(state, items)
