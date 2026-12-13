@@ -43,6 +43,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
     private var lastSubtitleText: String? = null
     private var lastAlbumArt: Bitmap? = null
     private val lyricsArt = LyricsArt()
+    private lateinit var musicTab: MusicTab
     private var drawnLineIdx = -1
 
     private var aaKaraokeEnabled = false
@@ -122,6 +123,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
     override fun onCreate() {
         super.onCreate()
         mediaTracker = MediaTracker.getInstance(this)
+        musicTab = MusicTab(this, mediaTracker)
 
         val prefs = getSharedPreferences("auto_lyrics_prefs", MODE_PRIVATE)
         aaKaraokeEnabled = prefs.getBoolean("aa_karaoke_enabled", false)
@@ -177,6 +179,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         getSharedPreferences("auto_lyrics_prefs", MODE_PRIVATE)
             .unregisterOnSharedPreferenceChangeListener(prefsListener)
         scope.cancel()
+        musicTab.release()
         mediaSession.isActive = false
         mediaSession.release()
         super.onDestroy()
@@ -207,7 +210,13 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         if (parentId == ROOT_ID) {
             items.add(buildBrowsableItem(LYRICS_ID, "Lyrics", null))
             items.add(buildBrowsableItem(SYNC_MENU_ID, "Sync", null))
+            items.add(buildBrowsableItem(MusicTab.ROOT, "Music (test)", null))
             result.sendResult(items)
+            return
+        }
+
+        if (musicTab.handles(parentId)) {
+            musicTab.load(parentId, result)
             return
         }
 
@@ -806,6 +815,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
 
         override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
             if (mediaId == null) return
+            if (musicTab.play(mediaId)) return
 
             // Car sync buttons adjust the current song's timing (remembered per song)
             val step = SYNC_STEPS[mediaId]
