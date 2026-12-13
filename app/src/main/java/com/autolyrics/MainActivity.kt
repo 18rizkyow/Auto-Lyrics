@@ -395,6 +395,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btn_wrong_lyrics).setOnClickListener { showWrongLyricsPicker() }
         findViewById<Button>(R.id.btn_clear_cache).setOnClickListener { confirmClearCache() }
 
+        val switchAaLatin = findViewById<SwitchCompat>(R.id.switch_aa_latin)
+        switchAaLatin.isChecked = prefs.getBoolean("aa_latin", true)
+        switchAaLatin.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean("aa_latin", isChecked).apply()
+        }
         val switchAaTakeCard = findViewById<SwitchCompat>(R.id.switch_aa_take_card)
         switchAaTakeCard.isChecked = prefs.getBoolean("aa_take_card", false)
         // These only change the dashboard card, so they are shown only when lyrics are on it

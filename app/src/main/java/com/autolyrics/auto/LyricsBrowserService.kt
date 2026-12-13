@@ -20,6 +20,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import com.autolyrics.R
 import com.autolyrics.media.CarDelayLearner
+import com.autolyrics.lyrics.Romanizer
 import com.autolyrics.media.MediaTracker
 import com.autolyrics.model.LyricLine
 import com.autolyrics.model.LyricsState
@@ -58,6 +59,10 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
     private var aaFullArt = false
     /** Off: the app is only a lyrics reader and Spotify keeps the dashboard card. */
     private var aaTakeCard = false
+    /** Korean and Japanese kana shown in Latin letters. */
+    private var aaLatin = true
+    private var latinSource: List<LyricLine>? = null
+    private var latinResult: List<LyricLine> = emptyList()
     private var aaOffsetMs = 0L
 
     private var lastKaraokeLineIdx = -1
@@ -77,6 +82,14 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
                 }
                 "aa_show_lyrics" -> {
                     aaShowLyrics = sp.getBoolean(key, true)
+                    drawnLineIdx = -1
+                    lastSubtitleText = null
+                    updateMediaSession(mediaTracker.state.value)
+                    forceRefresh()
+                }
+                "aa_latin" -> {
+                    aaLatin = sp.getBoolean(key, true)
+                    latinSource = null
                     drawnLineIdx = -1
                     lastSubtitleText = null
                     updateMediaSession(mediaTracker.state.value)
@@ -158,6 +171,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         aaShowLyrics = prefs.getBoolean("aa_show_lyrics", true)
         aaFullArt = prefs.getBoolean("aa_full_art", false)
         aaTakeCard = prefs.getBoolean("aa_take_card", false)
+        aaLatin = prefs.getBoolean("aa_latin", true)
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
 
         mediaSession = MediaSessionCompat(this, "AutoLyrics").apply {
@@ -356,12 +370,12 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             val curText = if (curLine != null && aaKaraokeEnabled && curLine.words.isNotEmpty()) {
                 buildKaraokeText(curLine, idx, posMs, BROWSE_KARAOKE_WINDOW_MS)
             } else {
-                curLine?.text ?: "♪"
+                curLine?.text?.let { latin(it) } ?: "♪"
             }
             val curTrans = state.translatedLines?.getOrNull(idx)?.takeIf { it.isNotBlank() }
             items.add(buildTextItem("sync_cur", "▶  $curText", pad = true, subtitle = curTrans))
             val nextTrans = state.translatedLines?.getOrNull(idx + 1)?.takeIf { it.isNotBlank() }
-            items.add(buildTextItem("sync_next", "    ${state.lines.getOrNull(idx + 1)?.text ?: ""}", pad = true, subtitle = nextTrans))
+            items.add(buildTextItem("sync_next", "    ${latin(state.lines.getOrNull(idx + 1)?.text ?: "")}", pad = true, subtitle = nextTrans))
         }
 
         syncPageCount++
@@ -449,7 +463,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
         val aaCurrentIdx = findLineIndex(lines, posMs).coerceAtLeast(0)
 
         addLineWindow(state, aaCurrentIdx, items) { line ->
-            if (aaKaraokeEnabled && line.words.isNotEmpty()) {
+            if (aaKaraokeEnabled && line.words.isNotEmpty() && latin(line.text) == line.text) {
                 buildKaraokeText(line, aaCurrentIdx, posMs, BROWSE_KARAOKE_WINDOW_MS)
             } else {
                 line.text
@@ -473,12 +487,24 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
 
         for (i in maxOf(current - PREVIOUS_LINES, 0)..minOf(lines.size - 1, current + UPCOMING_LINES)) {
             val isCurrent = i == current
-            val text = (if (isCurrent) currentText(lines[i]) else lines[i].text).ifBlank { "♪" }
+            val text = latin(if (isCurrent) currentText(lines[i]) else lines[i].text).ifBlank { "♪" }
             val title: CharSequence =
                 if (isCurrent) "▶  $text".padEnd(PAD_WIDTH) else dimmed("    $text".padEnd(PAD_WIDTH))
             val trans = state.translatedLines?.getOrNull(i)?.takeIf { it.isNotBlank() }
             items.add(buildTextItem("line_$i", title, subtitle = trans))
         }
+    }
+
+    private fun latin(text: String) = if (aaLatin) Romanizer.romanize(text) else text
+
+    /** Same list object for the same song, so the drawn picture can be cached. */
+    private fun latinLines(lines: List<LyricLine>): List<LyricLine> {
+        if (!aaLatin) return lines
+        if (lines !== latinSource) {
+            latinSource = lines
+            latinResult = lines.map { it.copy(text = latin(it.text), words = emptyList()) }
+        }
+        return latinResult
     }
 
     private fun dimmed(text: String) = SpannableString(text).apply {
@@ -583,10 +609,10 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             val lineIdx = findLineIndex(state.lines, posMs)
             val line = state.lines.getOrNull(lineIdx)
             if (line != null) {
-                val original = if (aaKaraokeEnabled && line.words.isNotEmpty()) {
+                val original = if (aaKaraokeEnabled && line.words.isNotEmpty() && latin(line.text) == line.text) {
                     buildKaraokeText(line, lineIdx, posMs, SUBTITLE_KARAOKE_WINDOW_MS)
                 } else {
-                    line.text
+                    latin(line.text)
                 }
                 val trans = state.translatedLines?.getOrNull(lineIdx)?.takeIf { it.isNotBlank() }
                 return if (trans != null) "$original\n$trans" else original
@@ -599,7 +625,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
                 ((posMs.toFloat() / durationMs) * state.lines.size).toInt()
                     .coerceIn(0, state.lines.size - 1)
             } else { 0 }
-            val original = state.lines[idx].text
+            val original = latin(state.lines[idx].text)
             val trans = state.translatedLines?.getOrNull(idx)?.takeIf { it.isNotBlank() }
             return if (trans != null) "$original\n$trans" else original
         }
@@ -658,7 +684,7 @@ class LyricsBrowserService : MediaBrowserServiceCompat() {
             val lineIdx = findLineIndex(state.lines, getAaPositionMs())
             metaBuilder.putBitmap(
                 MediaMetadataCompat.METADATA_KEY_ALBUM_ART,
-                lyricsArt.render(state.lines, lineIdx, cover, aaFullArt)
+                lyricsArt.render(latinLines(state.lines), lineIdx, cover, aaFullArt)
             )
             drawnLineIdx = lineIdx
             lastAlbumArt = cover
