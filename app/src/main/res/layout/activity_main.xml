@@ -155,19 +155,22 @@
                     android:id="@+id/btn_wrong_lyrics"
                     style="@style/Button.Icon"
                     app:icon="@drawable/ic_swap"
-                    android:contentDescription="Wrong lyrics?" />
+                    android:contentDescription="Wrong lyrics?"
+                    android:tooltipText="Wrong lyrics?" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_performance_mode"
                     style="@style/Button.Icon"
                     app:icon="@drawable/ic_bolt"
-                    android:contentDescription="Performance mode" />
+                    android:contentDescription="Performance mode"
+                    android:tooltipText="Performance mode" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btn_settings_toggle"
                     style="@style/Button.Icon"
                     app:icon="@drawable/ic_settings"
-                    android:contentDescription="Settings" />
+                    android:contentDescription="Settings"
+                    android:tooltipText="Settings" />
 
             </LinearLayout>
 
@@ -325,6 +328,7 @@
                     style="@style/Button.Icon"
                     app:icon="@drawable/ic_aa_back_small"
                     android:contentDescription="Back"
+                    android:tooltipText="Back"
                     app:iconSize="28dp" />
 
                 <TextView

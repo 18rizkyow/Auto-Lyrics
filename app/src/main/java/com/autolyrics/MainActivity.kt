@@ -5,10 +5,6 @@ import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.Bitmap
-import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
 import android.provider.Settings
 import android.text.SpannableStringBuilder
@@ -33,7 +29,6 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -41,7 +36,6 @@ import com.autolyrics.media.AppFilter
 import com.autolyrics.media.CarDelayLearner
 import com.autolyrics.media.MediaListenerService
 import com.autolyrics.media.MediaTracker
-import com.autolyrics.model.AlbumColors
 import com.autolyrics.model.LyricsState
 import com.autolyrics.model.LyricsStatus
 import com.autolyrics.util.BackupManager
@@ -236,7 +230,6 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var mediaTracker: MediaTracker
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
-    private lateinit var rootLayout: LinearLayout
     private lateinit var tvStatus: TextView
     private lateinit var btnPermission: Button
     private lateinit var ivAlbumArt: ImageView
@@ -247,7 +240,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var scrollView: ScrollView
     private lateinit var tvDelay: TextView
     private lateinit var tvSongOffset: TextView
-    private lateinit var divider: View
     private lateinit var tvFontSize: TextView
     private lateinit var switchAaKaraoke: SwitchCompat
     private lateinit var switchTranslation: SwitchCompat
@@ -255,7 +247,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnJumpToCurrent: Button
     private lateinit var prefs: SharedPreferences
     private var lastScrolledIndex = -1
-    private var currentColors: AlbumColors? = null
     private var lyricsFontSizeSp = DEFAULT_FONT_SP
     private var lyricsFontFamily = "sans-serif"
     private var aaOffsetMs = 0L
@@ -278,15 +269,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // The screen is always dark, so dialogs must be too, or teal text lands on white
-        delegate.localNightMode = AppCompatDelegate.MODE_NIGHT_YES
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
         mediaTracker = MediaTracker.getInstance(this)
         prefs = getSharedPreferences("auto_lyrics_prefs", MODE_PRIVATE)
 
-        rootLayout = findViewById(R.id.root_layout)
         tvStatus = findViewById(R.id.tv_status)
         btnPermission = findViewById(R.id.btn_permission)
         ivAlbumArt = findViewById(R.id.iv_album_art)
@@ -297,7 +285,6 @@ class MainActivity : AppCompatActivity() {
         scrollView = findViewById(R.id.scroll_lyrics)
         tvDelay = findViewById(R.id.tv_delay)
         tvSongOffset = findViewById(R.id.tv_song_offset)
-        divider = findViewById(R.id.divider)
 
         ivAlbumArt.clipToOutline = true
         btnJumpToCurrent = findViewById(R.id.btn_jump_to_current)
@@ -504,8 +491,6 @@ class MainActivity : AppCompatActivity() {
                     updatePermissionUi()
                     updateDelayDisplay(state.offsetMs)
                     updateAlbumArt(state)
-                    applyThemeColors(state.albumColors)
-                    updateFadedBackground(state)
 
                     if (state.track != null) {
                         val artistText = if (state.track.artist.isNotBlank())
@@ -662,7 +647,7 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("Clear saved lyrics?")
             .setMessage("Saved lyrics will be downloaded again when songs play. " +
-                "Lyrics you picked with \"Wrong lyrics?\" are kept.")
+                "Lyrics you picked yourself are kept.")
             .setPositiveButton("Clear") { _, _ ->
                 lifecycleScope.launch {
                     val n = mediaTracker.clearSavedLyrics()
@@ -819,94 +804,6 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Cancel", null)
             .show()
-    }
-
-    private var bgArtSource: Bitmap? = null
-    private var bgColorsSource: AlbumColors? = null
-    private var bgBlurred: Bitmap? = null
-
-    /**
-     * Full-screen background: the album art, blurred and faded behind a
-     * see-through wash of the album's own colours. Falls back to the plain
-     * colour gradient when there is no art.
-     */
-    private fun updateFadedBackground(state: LyricsState) {
-        val art = state.albumArt
-        val colors = state.albumColors
-        if (art === bgArtSource && colors == bgColorsSource) return
-        bgColorsSource = colors
-
-        if (art == null) {
-            bgArtSource = null
-            bgBlurred = null
-            currentColors = null            // let applyThemeColors repaint next time
-            applyThemeColors(colors)
-            return
-        }
-
-        if (art !== bgArtSource) {
-            bgArtSource = art
-            bgBlurred = blurForBackground(art)
-        }
-        val blurred = bgBlurred ?: return
-
-        val top = colors?.dominant ?: Color.BLACK
-        val bottom = colors?.dominantDark ?: Color.BLACK
-        val wash = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(setAlpha(top, 0.55f), setAlpha(bottom, 0.85f))
-        )
-        val artLayer = BitmapDrawable(resources, blurred).apply { isFilterBitmap = true }
-        rootLayout.background = LayerDrawable(arrayOf(artLayer, wash))
-    }
-
-    /** Crop to the screen's shape, shrink right down, then scale back up = soft blur. */
-    private fun blurForBackground(src: Bitmap): Bitmap? {
-        return try {
-            val dm = resources.displayMetrics
-            val screenRatio = dm.heightPixels.toFloat() / dm.widthPixels.coerceAtLeast(1)
-            var cropW = src.width
-            var cropH = (cropW * screenRatio).toInt()
-            if (cropH > src.height) {
-                cropH = src.height
-                cropW = (cropH / screenRatio).toInt().coerceAtLeast(1)
-            }
-            val x = (src.width - cropW) / 2
-            val y = (src.height - cropH) / 2
-            val cropped = Bitmap.createBitmap(src, x, y, cropW, cropH)
-            val tinyW = 18
-            val tinyH = (tinyW * screenRatio).toInt().coerceAtLeast(1)
-            val tiny = Bitmap.createScaledBitmap(cropped, tinyW, tinyH, true)
-            val soft = Bitmap.createScaledBitmap(tiny, tinyW * 6, tinyH * 6, true)
-            Bitmap.createScaledBitmap(soft, tinyW * 18, tinyH * 18, true)
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun applyThemeColors(colors: AlbumColors?) {
-        if (colors == currentColors) return
-        currentColors = colors
-
-        if (colors != null) {
-            val gradient = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(colors.dominant, colors.dominantDark)
-            )
-            rootLayout.background = gradient
-
-            divider.setBackgroundColor(lighten(colors.dominant, 1.8f))
-        } else {
-            rootLayout.setBackgroundColor(DEFAULT_BG)
-            divider.setBackgroundColor(DEFAULT_DIVIDER)
-        }
-    }
-
-    private fun lighten(color: Int, factor: Float): Int {
-        val r = (Color.red(color) * factor).toInt().coerceIn(0, 255)
-        val g = (Color.green(color) * factor).toInt().coerceIn(0, 255)
-        val b = (Color.blue(color) * factor).toInt().coerceIn(0, 255)
-        return Color.rgb(r, g, b)
     }
 
     private fun updateDelayDisplay(offsetMs: Long) {
@@ -1256,7 +1153,6 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val DEFAULT_FONT_SP = 22
         private val DEFAULT_BG = Color.parseColor("#121212")
-        private val DEFAULT_DIVIDER = Color.parseColor("#2A2A3A")
         private val DEFAULT_HIGHLIGHT = Color.parseColor("#03DAC5")
         private val DEFAULT_DIM = Color.parseColor("#6E6E8E")
 
