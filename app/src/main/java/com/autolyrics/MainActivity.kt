@@ -3,13 +3,8 @@ package com.autolyrics
 import android.animation.ValueAnimator
 import android.content.ComponentName
 import android.content.Intent
-import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.Bitmap
-import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
 import android.provider.Settings
 import android.text.SpannableStringBuilder
@@ -24,13 +19,13 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.animation.LinearInterpolator
 import android.widget.Button
-import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.widget.SwitchCompat
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -41,7 +36,6 @@ import com.autolyrics.media.AppFilter
 import com.autolyrics.media.CarDelayLearner
 import com.autolyrics.media.MediaListenerService
 import com.autolyrics.media.MediaTracker
-import com.autolyrics.model.AlbumColors
 import com.autolyrics.model.LyricsState
 import com.autolyrics.model.LyricsStatus
 import com.autolyrics.util.BackupManager
@@ -236,21 +230,16 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var mediaTracker: MediaTracker
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
-    private lateinit var rootLayout: LinearLayout
-    private lateinit var appBar: LinearLayout
-    private lateinit var tvAppTitle: TextView
-    private lateinit var tvAppSubtitle: TextView
     private lateinit var tvStatus: TextView
     private lateinit var btnPermission: Button
     private lateinit var ivAlbumArt: ImageView
     private lateinit var tvTrack: TextView
+    private lateinit var tvArtist: TextView
     private lateinit var tvSource: TextView
     private lateinit var tvLyrics: TextView
     private lateinit var scrollView: ScrollView
-    private lateinit var delayBar: LinearLayout
     private lateinit var tvDelay: TextView
-    private lateinit var divider: View
-    private lateinit var fontSettingsPanel: LinearLayout
+    private lateinit var tvSongOffset: TextView
     private lateinit var tvFontSize: TextView
     private lateinit var switchAaKaraoke: SwitchCompat
     private lateinit var switchTranslation: SwitchCompat
@@ -258,8 +247,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnJumpToCurrent: Button
     private lateinit var prefs: SharedPreferences
     private var lastScrolledIndex = -1
-    private var currentColors: AlbumColors? = null
-    private var lyricsFontSizeSp = 16
+    private var lyricsFontSizeSp = DEFAULT_FONT_SP
     private var lyricsFontFamily = "sans-serif"
     private var aaOffsetMs = 0L
     private var userScrolling = false
@@ -287,30 +275,21 @@ class MainActivity : AppCompatActivity() {
         mediaTracker = MediaTracker.getInstance(this)
         prefs = getSharedPreferences("auto_lyrics_prefs", MODE_PRIVATE)
 
-        rootLayout = findViewById(R.id.root_layout)
-        appBar = findViewById(R.id.layout_app_bar)
-        tvAppTitle = findViewById(R.id.tv_app_title)
-        tvAppSubtitle = findViewById(R.id.tv_app_subtitle)
         tvStatus = findViewById(R.id.tv_status)
         btnPermission = findViewById(R.id.btn_permission)
         ivAlbumArt = findViewById(R.id.iv_album_art)
         tvTrack = findViewById(R.id.tv_track)
+        tvArtist = findViewById(R.id.tv_artist)
         tvSource = findViewById(R.id.tv_source)
         tvLyrics = findViewById(R.id.tv_lyrics)
         scrollView = findViewById(R.id.scroll_lyrics)
-        delayBar = findViewById(R.id.layout_delay)
         tvDelay = findViewById(R.id.tv_delay)
-        divider = findViewById(R.id.divider)
+        tvSongOffset = findViewById(R.id.tv_song_offset)
 
         ivAlbumArt.clipToOutline = true
         btnJumpToCurrent = findViewById(R.id.btn_jump_to_current)
 
         setupScrollDetection()
-
-        // In landscape the title bar would leave no room for the lyrics
-        if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-            appBar.visibility = View.GONE
-        }
 
         btnPermission.setOnClickListener {
             startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
@@ -326,17 +305,31 @@ class MainActivity : AppCompatActivity() {
             mediaTracker.resetOffset()
         }
 
-        fontSettingsPanel = findViewById(R.id.layout_font_settings)
         tvFontSize = findViewById(R.id.tv_font_size)
 
-        lyricsFontSizeSp = prefs.getInt("lyrics_font_size", 16)
+        lyricsFontSizeSp = prefs.getInt("lyrics_font_size", DEFAULT_FONT_SP)
         lyricsFontFamily = prefs.getString("lyrics_font_family", "sans-serif") ?: "sans-serif"
 
         applyFontSettings()
 
-        findViewById<ImageButton>(R.id.btn_settings_toggle).setOnClickListener {
-            fontSettingsPanel.visibility = if (fontSettingsPanel.visibility == View.VISIBLE)
-                View.GONE else View.VISIBLE
+        // Settings is a page over the main screen, which stays laid out underneath
+        val mainPage = findViewById<View>(R.id.layout_main)
+        val settingsPage = findViewById<View>(R.id.layout_settings_page)
+        val closeOnBack = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() {
+                settingsPage.visibility = View.GONE
+                mainPage.visibility = View.VISIBLE
+                isEnabled = false
+            }
+        }
+        onBackPressedDispatcher.addCallback(this, closeOnBack)
+        findViewById<Button>(R.id.btn_settings_toggle).setOnClickListener {
+            settingsPage.visibility = View.VISIBLE
+            mainPage.visibility = View.INVISIBLE
+            closeOnBack.isEnabled = true
+        }
+        findViewById<Button>(R.id.btn_settings_back).setOnClickListener {
+            closeOnBack.handleOnBackPressed()
         }
 
         val advanced = findViewById<View>(R.id.layout_advanced)
@@ -498,17 +491,18 @@ class MainActivity : AppCompatActivity() {
                     updatePermissionUi()
                     updateDelayDisplay(state.offsetMs)
                     updateAlbumArt(state)
-                    applyThemeColors(state.albumColors)
-                    updateFadedBackground(state)
 
                     if (state.track != null) {
                         val artistText = if (state.track.artist.isNotBlank())
-                            state.track.artist else "Unknown Artist"
-                        tvTrack.text = "${state.track.title}\n$artistText"
+                            state.track.artist else "Unknown artist"
+                        tvTrack.text = state.track.title
                         tvTrack.visibility = View.VISIBLE
+                        tvArtist.text = artistText
+                        tvArtist.visibility = View.VISIBLE
                     } else {
                         tvTrack.text = ""
                         tvTrack.visibility = View.GONE
+                        tvArtist.visibility = View.GONE
                     }
 
                     if (state.source.isNotBlank() || state.isOffline) {
@@ -557,7 +551,7 @@ class MainActivity : AppCompatActivity() {
                             val sb = SpannableStringBuilder()
                             sb.append("ℹ  Lyrics are not synced to playback\n\n")
                             sb.append("─────────────────────\n\n")
-                            val dimColor = state.albumColors?.textDim ?: DEFAULT_DIM
+                            val dimColor = DEFAULT_DIM
                             state.lines.forEachIndexed { i, line ->
                                 sb.append("${line.text}\n")
                                 if (hasTrans) {
@@ -653,7 +647,7 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this)
             .setTitle("Clear saved lyrics?")
             .setMessage("Saved lyrics will be downloaded again when songs play. " +
-                "Lyrics you picked with \"Wrong lyrics?\" are kept.")
+                "Lyrics you picked yourself are kept.")
             .setPositiveButton("Clear") { _, _ ->
                 lifecycleScope.launch {
                     val n = mediaTracker.clearSavedLyrics()
@@ -812,137 +806,22 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private var bgArtSource: Bitmap? = null
-    private var bgColorsSource: AlbumColors? = null
-    private var bgBlurred: Bitmap? = null
-
-    /**
-     * Full-screen background: the album art, blurred and faded behind a
-     * see-through wash of the album's own colours. Falls back to the plain
-     * colour gradient when there is no art.
-     */
-    private fun updateFadedBackground(state: LyricsState) {
-        val art = state.albumArt
-        val colors = state.albumColors
-        if (art === bgArtSource && colors == bgColorsSource) return
-        bgColorsSource = colors
-
-        if (art == null) {
-            bgArtSource = null
-            bgBlurred = null
-            currentColors = null            // let applyThemeColors repaint next time
-            applyThemeColors(colors)
-            return
-        }
-
-        if (art !== bgArtSource) {
-            bgArtSource = art
-            bgBlurred = blurForBackground(art)
-        }
-        val blurred = bgBlurred ?: return
-
-        val top = colors?.dominant ?: Color.BLACK
-        val bottom = colors?.dominantDark ?: Color.BLACK
-        val wash = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(setAlpha(top, 0.55f), setAlpha(bottom, 0.85f))
-        )
-        val artLayer = BitmapDrawable(resources, blurred).apply { isFilterBitmap = true }
-        rootLayout.background = LayerDrawable(arrayOf(artLayer, wash))
-
-        // Let the art show faintly through the top and bottom bars too
-        appBar.setBackgroundColor(setAlpha(lighten(top, 1.3f), 0.6f))
-        delayBar.setBackgroundColor(setAlpha(lighten(bottom, 1.2f), 0.6f))
-    }
-
-    /** Crop to the screen's shape, shrink right down, then scale back up = soft blur. */
-    private fun blurForBackground(src: Bitmap): Bitmap? {
-        return try {
-            val dm = resources.displayMetrics
-            val screenRatio = dm.heightPixels.toFloat() / dm.widthPixels.coerceAtLeast(1)
-            var cropW = src.width
-            var cropH = (cropW * screenRatio).toInt()
-            if (cropH > src.height) {
-                cropH = src.height
-                cropW = (cropH / screenRatio).toInt().coerceAtLeast(1)
-            }
-            val x = (src.width - cropW) / 2
-            val y = (src.height - cropH) / 2
-            val cropped = Bitmap.createBitmap(src, x, y, cropW, cropH)
-            val tinyW = 18
-            val tinyH = (tinyW * screenRatio).toInt().coerceAtLeast(1)
-            val tiny = Bitmap.createScaledBitmap(cropped, tinyW, tinyH, true)
-            val soft = Bitmap.createScaledBitmap(tiny, tinyW * 6, tinyH * 6, true)
-            Bitmap.createScaledBitmap(soft, tinyW * 18, tinyH * 18, true)
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun applyThemeColors(colors: AlbumColors?) {
-        if (colors == currentColors) return
-        currentColors = colors
-
-        if (colors != null) {
-            val gradient = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(colors.dominant, colors.dominantDark)
-            )
-            rootLayout.background = gradient
-
-            appBar.setBackgroundColor(lighten(colors.dominant, 1.3f))
-            delayBar.setBackgroundColor(lighten(colors.dominantDark, 1.2f))
-            divider.setBackgroundColor(lighten(colors.dominant, 1.8f))
-
-            tvAppTitle.setTextColor(colors.textPrimary)
-            tvAppSubtitle.setTextColor(colors.textDim)
-            tvTrack.setTextColor(colors.vibrant)
-            tvLyrics.setTextColor(colors.textPrimary)
-        } else {
-            rootLayout.setBackgroundColor(DEFAULT_BG)
-            appBar.setBackgroundColor(DEFAULT_APP_BAR)
-            delayBar.setBackgroundColor(DEFAULT_DELAY_BAR)
-            divider.setBackgroundColor(DEFAULT_DIVIDER)
-
-            tvAppTitle.setTextColor(Color.parseColor("#E0E0FF"))
-            tvAppSubtitle.setTextColor(Color.parseColor("#8888AA"))
-            tvTrack.setTextColor(Color.parseColor("#BB86FC"))
-            tvLyrics.setTextColor(Color.parseColor("#CCCCDD"))
-        }
-    }
-
-    private fun lighten(color: Int, factor: Float): Int {
-        val r = (Color.red(color) * factor).toInt().coerceIn(0, 255)
-        val g = (Color.green(color) * factor).toInt().coerceIn(0, 255)
-        val b = (Color.blue(color) * factor).toInt().coerceIn(0, 255)
-        return Color.rgb(r, g, b)
-    }
-
     private fun updateDelayDisplay(offsetMs: Long) {
-        val sign = when {
-            offsetMs > 0 -> "+"
-            else -> ""
-        }
-        tvDelay.text = "This song: ${sign}${offsetMs}ms"
+        val sign = if (offsetMs > 0) "+" else ""
+        tvDelay.text = "$sign$offsetMs ms"
+        tvSongOffset.text = "This song: $sign$offsetMs ms"
     }
 
     private fun renderSyncedLyrics(state: LyricsState) {
         val ssb = SpannableStringBuilder()
         val hasKaraoke = state.lines.any { it.words.isNotEmpty() }
-        val colors = state.albumColors
-        val highlightColor = colors?.vibrant ?: DEFAULT_HIGHLIGHT
+        val highlightColor = DEFAULT_HIGHLIGHT
         val highlightBg = setAlpha(highlightColor, 0.2f)
-        val dimColor = colors?.textDim ?: DEFAULT_DIM
+        val dimColor = DEFAULT_DIM
 
         state.lines.forEachIndexed { i, line ->
             val isCurrentLine = i == state.currentIndex
             val lineStart = ssb.length
-
-            if (isCurrentLine) {
-                ssb.append("▶  ")
-            } else {
-                ssb.append("    ")
-            }
 
             if (isCurrentLine && hasKaraoke && line.words.isNotEmpty()) {
                 line.words.forEachIndexed { wi, word ->
@@ -998,7 +877,7 @@ class MainActivity : AppCompatActivity() {
             if (!translatedLine.isNullOrBlank()) {
                 ssb.append("\n")
                 val tlStart = ssb.length
-                ssb.append("    $translatedLine")
+                ssb.append(translatedLine)
                 ssb.setSpan(
                     RelativeSizeSpan(0.8f),
                     tlStart, ssb.length,
@@ -1140,12 +1019,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateFontButtonHighlights() {
-        val selectedTint = Color.parseColor("#3A3A5E")
-        val normalTint = Color.parseColor("#2A2A3E")
         fontButtons.forEach { (family, button) ->
+            val selected = family == lyricsFontFamily
             button.backgroundTintList = android.content.res.ColorStateList.valueOf(
-                if (family == lyricsFontFamily) selectedTint else normalTint
+                if (selected) DEFAULT_HIGHLIGHT else Color.TRANSPARENT
             )
+            button.setTextColor(if (selected) DEFAULT_BG else Color.WHITE)
         }
     }
 
@@ -1162,9 +1041,9 @@ class MainActivity : AppCompatActivity() {
             val nextIdx = (state.currentIndex + 1).coerceAtMost(state.lines.size - 1)
             tapSyncTargetLineIndex = nextIdx
             setTapSyncActiveStyle(true)
-            btnTapSync.text = "⏎  TAP when you hear it (1/3)"
+            btnTapSync.text = "Tap (1/3)"
             val lineText = state.lines.getOrNull(nextIdx)?.text?.take(60) ?: "…"
-            showSyncStatus("Listen for:\n\"$lineText\"")
+            showSyncStatus("Tap when you hear:\n\"$lineText\"")
         } else {
             val targetLine = state.lines.getOrNull(tapSyncTargetLineIndex)
             if (targetLine != null && targetLine.timeMs > 0) {
@@ -1179,28 +1058,21 @@ class MainActivity : AppCompatActivity() {
                 showSyncStatus("Synced! Offset: ${formatOffset(avgOffset)}")
                 tapSyncActive = false
                 setTapSyncActiveStyle(false)
-                btnTapSync.text = "Tap to Sync"
+                btnTapSync.text = "Tap to sync"
             } else {
                 tapSyncTargetLineIndex = (tapSyncTargetLineIndex + 1).coerceAtMost(state.lines.size - 1)
-                btnTapSync.text = "⏎  TAP when you hear it (${tapSyncOffsets.size + 1}/3)"
+                btnTapSync.text = "Tap (${tapSyncOffsets.size + 1}/3)"
                 val lineText = state.lines.getOrNull(tapSyncTargetLineIndex)?.text?.take(60) ?: "…"
-                showSyncStatus("Listen for:\n\"$lineText\"")
+                showSyncStatus("Tap when you hear:\n\"$lineText\"")
             }
         }
     }
 
     private fun setTapSyncActiveStyle(active: Boolean) {
-        if (active) {
-            btnTapSync.backgroundTintList = android.content.res.ColorStateList.valueOf(
-                Color.parseColor("#4A2A6E")
-            )
-            btnTapSync.setTextColor(Color.parseColor("#EEDDFF"))
-        } else {
-            btnTapSync.backgroundTintList = android.content.res.ColorStateList.valueOf(
-                Color.parseColor("#2A2A3E")
-            )
-            btnTapSync.setTextColor(Color.parseColor("#CCCCDD"))
-        }
+        // Teal when idle, white while listening for taps; dark text on both
+        btnTapSync.backgroundTintList = android.content.res.ColorStateList.valueOf(
+            if (active) Color.WHITE else DEFAULT_HIGHLIGHT
+        )
     }
 
     private fun getCurrentRawPositionMs(): Long {
@@ -1279,12 +1151,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val DEFAULT_FONT_SP = 22
         private val DEFAULT_BG = Color.parseColor("#121212")
-        private val DEFAULT_APP_BAR = Color.parseColor("#1E1E2E")
-        private val DEFAULT_DELAY_BAR = Color.parseColor("#1A1A2A")
-        private val DEFAULT_DIVIDER = Color.parseColor("#2A2A3A")
-        private val DEFAULT_HIGHLIGHT = Color.parseColor("#FFD54F")
-        private val DEFAULT_DIM = Color.parseColor("#99FFFFFF")
+        private val DEFAULT_HIGHLIGHT = Color.parseColor("#03DAC5")
+        private val DEFAULT_DIM = Color.parseColor("#6E6E8E")
 
         private fun setAlpha(color: Int, alpha: Float): Int {
             val a = (alpha * 255).toInt().coerceIn(0, 255)
